@@ -1,0 +1,223 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "triggers": {
+            "When_a_HTTP_request_is_received": {
+                "type": "Request",
+                "kind": "Http",
+                "inputs": {
+                    "method": "POST"
+                }
+            }
+        },
+        "actions": {
+            "Initialize_Batch": {
+                "type": "Http",
+                "description": "",
+                "inputs": {
+                    "uri": "https://fnsharepointbelivdataprod-bse5dychgzfeg7bz.eastus2-01.azurewebsites.net/api/GetSharepointReadConfig?code=2Esq_dWsUPt3-cdvM0_zYvibM0DwLZVY6oUf-h0mrDs7AzFuLmnvTA==",
+                    "method": "POST"
+                },
+                "runAfter": {},
+                "runtimeConfiguration": {
+                    "contentTransfer": {
+                        "transferMode": "Chunked"
+                    }
+                }
+            },
+            "For_each": {
+                "type": "Foreach",
+                "foreach": "@body('Initialize_Batch')?['configs']",
+                "actions": {
+                    "Compose": {
+                        "type": "Compose",
+                        "inputs": "@body('Get_file_metadata_using_path')?['Name']",
+                        "runAfter": {
+                            "Condition": [
+                                "Succeeded"
+                            ]
+                        }
+                    },
+                    "Get_file_metadata_using_path": {
+                        "type": "ApiConnection",
+                        "inputs": {
+                            "host": {
+                                "connection": {
+                                    "name": "@parameters('$connections')['sharepointonline-3']['connectionId']"
+                                }
+                            },
+                            "method": "get",
+                            "path": "/datasets/@{encodeURIComponent(encodeURIComponent('https://mariposacbc.sharepoint.com/sites/BelivData'))}/GetFileByPath",
+                            "queries": {
+                                "path": "@items('For_each')['sharepoint_file_path']",
+                                "queryParametersSingleEncoded": true
+                            }
+                        }
+                    },
+                    "Condition": {
+                        "type": "If",
+                        "expression": {
+                            "and": [
+                                {
+                                    "less": [
+                                        "@div(\r\n        sub(\r\n            ticks(convertToUtc(utcNow(), 'UTC')),\r\n            ticks(convertToUtc(body('Get_file_metadata_using_path')?['LastModified'], 'UTC'))\r\n        ),\r\n        600000000\r\n    )",
+                                        "@int(items('For_each')?['refresh_time'])"
+                                    ]
+                                }
+                            ]
+                        },
+                        "actions": {
+                            "Compose_2": {
+                                "type": "Compose",
+                                "inputs": "@items('For_each')",
+                                "runAfter": {
+                                    "Ingest_SharePoint_Files_To_DataLake": [
+                                        "Succeeded"
+                                    ]
+                                }
+                            },
+                            "Ingest_SharePoint_Files_To_DataLake": {
+                                "type": "Http",
+                                "inputs": {
+                                    "uri": "https://fnsharepointbelivdataprod-bse5dychgzfeg7bz.eastus2-01.azurewebsites.net/api/GetSharepointIngestionSynexys?code=pevy4a8ia3F_CxtgDXE0qWK-_R0I3PT3LwSSymbqn9RZAzFuQtJ9ZA==",
+                                    "method": "POST",
+                                    "body": "@items('For_each')"
+                                },
+                                "runtimeConfiguration": {
+                                    "contentTransfer": {
+                                        "transferMode": "Chunked"
+                                    }
+                                }
+                            }
+                        },
+                        "else": {
+                            "actions": {
+                                "Compose_4": {
+                                    "type": "Compose",
+                                    "inputs": "@items('For_each')",
+                                    "runAfter": {
+                                        "Skip_Ingestion_of_Unchanged_Files": [
+                                            "Succeeded"
+                                        ]
+                                    }
+                                },
+                                "Skip_Ingestion_of_Unchanged_Files": {
+                                    "type": "Http",
+                                    "inputs": {
+                                        "uri": "https://fnsharepointbelivdataprod-bse5dychgzfeg7bz.eastus2-01.azurewebsites.net/api/GetSharepointSkipFile?code=QXPNx6A7LGWl7Khn91jOSGxiy9_jUTPp6mkF2CZIKaU0AzFutezSFA==",
+                                        "method": "POST",
+                                        "body": "@items('For_each')"
+                                    },
+                                    "runtimeConfiguration": {
+                                        "contentTransfer": {
+                                            "transferMode": "Chunked"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "runAfter": {
+                            "Compose_3": [
+                                "Succeeded"
+                            ]
+                        }
+                    },
+                    "Compose_1": {
+                        "type": "Compose",
+                        "inputs": "@div(\r\n        sub(\r\n            ticks(convertToUtc(utcNow(), 'UTC')),\r\n            ticks(convertToUtc(body('Get_file_metadata_using_path')?['LastModified'], 'UTC'))\r\n        ),\r\n        600000000\r\n    )",
+                        "runAfter": {
+                            "Get_file_metadata_using_path": [
+                                "Succeeded"
+                            ]
+                        }
+                    },
+                    "Compose_3": {
+                        "type": "Compose",
+                        "inputs": "@int(items('For_each')?['refresh_time'])",
+                        "runAfter": {
+                            "Compose_1": [
+                                "Succeeded"
+                            ]
+                        }
+                    }
+                },
+                "runAfter": {
+                    "Set_variable": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Finalize_Batch": {
+                "type": "Http",
+                "inputs": {
+                    "uri": "https://fnsharepointbelivdataprod-bse5dychgzfeg7bz.eastus2-01.azurewebsites.net/api/GetSharepointBatchUpdate?code=YrwSV7mzPgoYFwsUt3FSv1kp1zz_hiOSWs0pzxfLiEghAzFuRf66Ng==",
+                    "method": "POST",
+                    "body": {
+                        "batch_id": "@coalesce(variables('batch_id'), 'unknown')"
+                    }
+                },
+                "runAfter": {
+                    "For_each": [
+                        "Succeeded",
+                        "Skipped",
+                        "Failed"
+                    ]
+                },
+                "runtimeConfiguration": {
+                    "contentTransfer": {
+                        "transferMode": "Chunked"
+                    }
+                }
+            },
+            "Initialize_variables": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "batch_id",
+                            "type": "string"
+                        }
+                    ]
+                },
+                "runAfter": {
+                    "Initialize_Batch": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Set_variable": {
+                "type": "SetVariable",
+                "inputs": {
+                    "name": "batch_id",
+                    "value": "@body('Initialize_Batch')['batch_id']"
+                },
+                "runAfter": {
+                    "Initialize_variables": [
+                        "Succeeded"
+                    ]
+                }
+            }
+        },
+        "outputs": {},
+        "parameters": {
+            "$connections": {
+                "type": "Object",
+                "defaultValue": {}
+            }
+        }
+    },
+    "parameters": {
+        "$connections": {
+            "type": "Object",
+            "value": {
+                "sharepointonline-3": {
+                    "id": "/subscriptions/0ba9be54-ba8e-447e-aa74-e6d82bfea79f/providers/Microsoft.Web/locations/northcentralus/managedApis/sharepointonline",
+                    "connectionId": "/subscriptions/0ba9be54-ba8e-447e-aa74-e6d82bfea79f/resourceGroups/data-dev/providers/Microsoft.Web/connections/sharepointonline-1",
+                    "connectionName": "sharepointonline-1",
+                    "connectionProperties": {}
+                }
+            }
+        }
+    }
+}
